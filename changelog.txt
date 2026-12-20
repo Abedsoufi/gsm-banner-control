@@ -8,4 +8,4 @@ Play Integrity Fix 😎
 🟢 Integrity Improved
 🟢 Stable & Optimised
 
-Developer: Aegis Labs
+Developer: Aegis Labs\n
