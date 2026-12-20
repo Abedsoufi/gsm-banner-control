@@ -53,12 +53,12 @@ class App(tk.Tk):
  def version(self):
   if not self.need():return
   d=self.props(); w=tk.Toplevel(self); w.title("الإصدار"); w.geometry("420x250")
-  ttk.Label(w,text="Version").pack(pady=8); a=ttk.Entry(w); a.insert(0,d.get("version","v19.8.9")); a.pack()
+  ttk.Label(w,text="Version").pack(pady=8); a=ttk.Entry(w); a.insert(0,d.get("version","19.8.9").lstrip("vV")); a.pack()
   ttk.Label(w,text="VersionCode").pack(pady=8); b=ttk.Entry(w); b.insert(0,d.get("versionCode","1989")); b.pack()
   def save():
    try:int(b.get())
    except: return messagebox.showerror("خطأ","VersionCode يجب أن يكون رقماً")
-   self.setprop("version",a.get().strip()); self.setprop("versionCode",b.get().strip()); w.destroy()
+   ver=a.get().strip().lstrip("vV"); self.setprop("version",ver); self.setprop("versionCode",b.get().strip()); w.destroy()
   ttk.Button(w,text="حفظ",command=save).pack(pady=20)
  def build(self):
   if not self.need():return
@@ -93,13 +93,22 @@ class App(tk.Tk):
   ttk.Button(w,text="تحديث",command=go).pack()
  def publish(self):
   w=tk.Toplevel(self); w.title("Publish"); w.geometry("580x540"); r,t=self.credentials(w)
-  ttk.Label(w,text="Tag").pack(pady=(10,0)); tag=ttk.Entry(w); tag.insert(0,"v19.8.9"); tag.pack()
+  ttk.Label(w,text="Tag").pack(pady=(10,0)); tag=ttk.Entry(w); tag.insert(0,"19.8.9"); tag.pack()
   ttk.Label(w,text="VersionCode").pack(); code=ttk.Entry(w); code.insert(0,"1989"); code.pack()
   asset=ttk.Entry(w,width=55); asset.pack(pady=10); ttk.Button(w,text="اختيار ZIP",command=lambda: (asset.delete(0,"end"),asset.insert(0,filedialog.askopenfilename(filetypes=[("ZIP","*.zip")])))).pack()
   notes=tk.Text(w,height=4,width=55); notes.pack(pady=10)
   def go():
    try:
-    owner,rp=r.get().split("/",1); tok=t.get(); tg=tag.get().strip(); zp=Path(asset.get()); vc=int(code.get())
+    owner,rp=r.get().split("/",1); tok=t.get(); tg=tag.get().strip().lstrip("vV"); zp=Path(asset.get()); vc=int(code.get())
+    if not zp.is_file(): raise ValueError("اختر ملف ZIP صحيح")
+    with zipfile.ZipFile(zp) as zz:
+     try: mp=zz.read("module.prop").decode("utf-8","ignore")
+     except KeyError: raise ValueError("module.prop غير موجود داخل ZIP")
+    pd={}
+    for ln in mp.splitlines():
+     if "=" in ln:
+      k,v=ln.split("=",1); pd[k]=v
+    if pd.get("version","").lstrip("vV") != tg or int(pd.get("versionCode","-1")) != vc: raise ValueError(f"إصدار ZIP لا يطابق النشر: {pd.get('version')} / {pd.get('versionCode')}")
     rel=self.gh("POST",f"https://api.github.com/repos/{owner}/{rp}/releases",tok,json.dumps({"tag_name":tg,"name":f"Play Integrity GSM {tg}","body":notes.get("1.0","end").strip()}).encode())
     self.gh("POST",rel["upload_url"].split("{")[0]+"?name="+parse.quote(zp.name),tok,zp.read_bytes(),"application/zip")
     dl=f"https://github.com/{owner}/{rp}/releases/download/{tg}/{parse.quote(zp.name)}"; api=f"https://api.github.com/repos/{owner}/{rp}/contents/update.json"; cur=self.gh("GET",api,tok)
