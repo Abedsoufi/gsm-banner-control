@@ -1,0 +1,31 @@
+name: Build GSM Play Integrity EXE
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows-app/**'
+      - '.github/workflows/build-gsm-play-integrity.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pyinstaller
+      - name: Build EXE
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name GSM_Play_Integrity windows-app/gsm_play_integrity.py
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: GSM_Play_Integrity_EXE
+          path: dist/GSM_Play_Integrity.exe
+          if-no-files-found: error
