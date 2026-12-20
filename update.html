@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GSM — نشر تحديث</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0d1424; --card:#152238; --line:#33435c; --ink:#f1f5f9; --muted:#b8c4d4; --aqua:#21c2b7; --bad:#ff8a8a; }
+    * { box-sizing:border-box } body { margin:0; min-height:100vh; background:var(--bg); color:var(--ink); font:17px system-ui,-apple-system,Segoe UI,Tahoma,sans-serif; }
+    main { max-width:720px; margin:0 auto; padding:28px 18px 56px; } .card { background:var(--card); border:1px solid var(--line); border-radius:24px; padding:26px; box-shadow:0 12px 35px #0003; }
+    h1 { margin:0 0 8px; color:#63e4d9; font-size:31px } p,li { color:var(--muted); line-height:1.65 } label { display:block; margin:20px 0 8px; font-weight:700; }
+    input,textarea { width:100%; border:1px solid var(--line); border-radius:14px; padding:14px; background:#0e192d; color:var(--ink); font:inherit; } textarea { min-height:100px; resize:vertical; }
+    input[type=file] { padding:11px; } button { width:100%; margin-top:23px; border:0; border-radius:14px; padding:16px; background:var(--aqua); color:#05201e; font-weight:800; font-size:18px; cursor:pointer; } button:disabled { opacity:.55; cursor:wait; }
+    .note { margin-top:20px; padding:14px; border:1px solid var(--line); border-radius:13px; color:var(--muted); font-size:15px; } #state { margin-top:18px; min-height:28px; font-weight:700; } .error { color:var(--bad) } .ok { color:#72f0b7 }
+    code { direction:ltr; unicode-bidi:embed; }
+  </style>
+</head>
+<body>
+<main><section class="card">
+  <h1>GSM — نشر تحديث للمشتركين</h1>
+  <p>ارفع ZIP جديداً. بعد النشر، ستحدّث اللوحة ملف التحديث ليظهر الإصدار للمستخدمين في مديري الروت الداعمين للتحديثات.</p>
+  <form id="publishForm">
+    <label>المستودع</label><input id="repo" value="Abedsoufi/gsm-banner-control" required>
+    <label>GitHub token</label><input id="token" type="password" autocomplete="off" placeholder="Fine-grained token: Contents read and write" required>
+    <label>رقم الإصدار (Tag)</label><input id="tag" value="v19.8.10" pattern="v[0-9]+(\.[0-9]+){1,3}[-+A-Za-z0-9.]*" required>
+    <label>VersionCode</label><input id="code" type="number" value="1990" min="1" step="1" required>
+    <label>ملف الإضافة ZIP</label><input id="zip" type="file" accept=".zip,application/zip" required>
+    <label>ملاحظات التحديث</label><textarea id="notes">GSM update.</textarea>
+    <button id="submit" type="submit">نشر التحديث الآن</button>
+  </form>
+  <div id="state" aria-live="polite"></div>
+  <div class="note"><b>مهم قبل الرفع:</b> داخل ZIP يجب أن يكون <code>version</code> مساوياً لرقم الإصدار أعلاه، و<code>versionCode</code> مساوياً للرقم أعلاه وأكبر من السابق. لا تحفظ اللوحة التوكن.</div>
+</section></main>
+<script>
+const $ = id => document.getElementById(id);
+const state = (message, kind='') => { const box=$('state'); box.textContent=message; box.className=kind; };
+const b64 = text => btoa(unescape(encodeURIComponent(text)));
+async function api(url, token, options={}) {
+  const response = await fetch(url, { ...options, headers: { Accept:'application/vnd.github+json', Authorization:`Bearer ${token}`, 'X-GitHub-Api-Version':'2022-11-28', ...(options.headers||{}) } });
+  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+  return response.status === 204 ? null : response.json();
+}
+$('publishForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const repo=$('repo').value.trim(), token=$('token').value.trim(), tag=$('tag').value.trim(), code=Number($('code').value), zip=$('zip').files[0], notes=$('notes').value.trim();
+  const submit=$('submit');
+  if (!zip || !/^v[0-9]+(\.[0-9]+){1,3}[-+A-Za-z0-9.]*$/.test(tag) || !Number.isInteger(code) || code < 1) { state('تحقق من الملف ورقم الإصدار وVersionCode.', 'error'); return; }
+  submit.disabled=true;
+  try {
+    state('1/4 إنشاء إصدار GSM مسودة…');
+    const release = await api(`https://api.github.com/repos/${repo}/releases`, token, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({tag_name:tag,target_commitish:'main',name:`GSM Play Integrity ${tag}`,body:notes,draft:true,prerelease:false}) });
+    state('2/4 رفع ملف الإضافة…');
+    const uploadUrl = release.upload_url.replace('{?name,label}', '') + `?name=${encodeURIComponent(zip.name)}`;
+    await api(uploadUrl, token, { method:'POST', headers:{'Content-Type':'application/zip'}, body:zip });
+    state('3/4 نشر الإصدار…');
+    await api(`https://api.github.com/repos/${repo}/releases/${release.id}`, token, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({draft:false}) });
+    state('4/4 تفعيل إشعار التحديث…');
+    const fileUrl=`https://api.github.com/repos/${repo}/contents/update.json`;
+    let sha;
+    try { sha=(await api(fileUrl, token)).sha; } catch (e) { if (!String(e.message).startsWith('404:')) throw e; }
+    const assetUrl=`https://github.com/${repo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(zip.name)}`;
+    const update={version:tag,versionCode:code,zipUrl:assetUrl,changelog:`https://github.com/${repo}/releases/tag/${encodeURIComponent(tag)}`};
+    await api(fileUrl, token, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:`Publish GSM ${tag} update`,content:b64(JSON.stringify(update,null,2)+'\n'),...(sha?{sha}:{})}) });
+    state('تم النشر بنجاح. سيظهر التحديث للمشتركين في المدير المدعوم.', 'ok');
+    $('token').value='';
+  } catch (error) { console.error(error); state(`لم يكتمل النشر: ${error.message}`, 'error'); }
+  finally { submit.disabled=false; }
+});
+</script>
+</body>
+</html>
