@@ -113,3 +113,5 @@ class App(tk.Tk):
  def settings(self): messagebox.showinfo("الإعدادات",APP+"\nAegis Labs\nDefault repo: "+REPO+"\nGitHub token is kept only in memory.")
 
 if __name__=="__main__": App().mainloop()
+
+# Build trigger
